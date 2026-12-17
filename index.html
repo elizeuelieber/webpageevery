@@ -22,10 +22,16 @@
 </head>
 <body>
 <div id="wrap">
-  <div id="status">Aguardando seleção...</div>
+  <div id="status">Iniciando extensão... (se este texto não mudar, o script não carregou)</div>
   <div id="conteudo" class="grid"></div>
 </div>
 
+<script>
+window.onerror = function (msg, src, line) {
+  var el = document.getElementById("status");
+  if (el) { el.className = "erro"; el.textContent = "Erro de script (linha " + line + "): " + msg; el.style.display = "block"; }
+};
+</script>
 <script src="https://public.tableau.com/javascripts/api/tableau.extensions.1.latest.min.js"></script>
 <script>
 (function () {
@@ -103,7 +109,7 @@
 
   function atualizar() {
     if (!worksheet) return;
-    setStatus("Carregando...");
+    setStatus("Lendo os dados da planilha...");
     conteudoEl.innerHTML = "";
 
     worksheet.getSummaryDataAsync({ ignoreSelection: true }).then(function (tabela) {
@@ -157,6 +163,7 @@
 
   function iniciar() {
     var dashboard = tableau.extensions.dashboardContent.dashboard;
+    setStatus("Procurando a planilha \"" + CONFIG.sheetName + "\"...");
     worksheet = dashboard.worksheets.find(function (w) { return w.name === CONFIG.sheetName; }) || null;
 
     if (!worksheet) {
@@ -169,6 +176,11 @@
     atualizar();
   }
 
+  if (typeof tableau === "undefined" || !tableau.extensions) {
+    setStatus("A API do Tableau não carregou (public.tableau.com bloqueado ou fora do ar).", true);
+    return;
+  }
+  setStatus("Conectando ao Tableau...");
   tableau.extensions.initializeAsync().then(iniciar).catch(function (err) {
     setStatus("Falha ao iniciar a extensão: " + (err && err.message ? err.message : err), true);
   });
