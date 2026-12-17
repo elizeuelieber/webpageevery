@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Imagem da Loja</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; font-family: "Tableau Book", Arial, sans-serif; font-size: 12px; color: #333; background: #fff; }
+  #wrap { box-sizing: border-box; height: 100%; padding: 6px; overflow: auto; }
+  #status { color: #666; padding: 8px 4px; }
+  #status.erro { color: #b00020; }
+  .grid { display: flex; flex-wrap: wrap; gap: 8px; }
+  .card { border: 1px solid #ddd; border-radius: 4px; padding: 6px; flex: 1 1 320px; max-width: 100%; box-sizing: border-box; }
+  .card h4 { margin: 0 0 4px 0; font-size: 12px; font-weight: bold; }
+  .card img { width: 100%; height: auto; display: block; }
+  .card .fallback { display: none; padding: 12px; color: #b00020; background: #fff5f5; }
+  .card.falhou img { display: none; }
+  .card.falhou .fallback { display: block; }
+  a.btn { display: inline-block; margin-top: 4px; font-size: 11px; color: #1a73e8; text-decoration: none; }
+  a.btn:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="status">Aguardando seleção...</div>
+  <div id="conteudo" class="grid"></div>
+</div>
+
+<script src="https://public.tableau.com/javascripts/api/tableau.extensions.1.latest.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ============ CONFIGURAÇÃO (ajuste aqui se os nomes mudarem) ============
+  var CONFIG = {
+    // Nome EXATO da planilha oculta no dashboard que traz Loja, Layout e Link da Imagem
+    sheetName: "Imagem da Loja",
+    // Nomes dos campos dessa planilha (aceita correspondência parcial)
+    campos: {
+      loja: "Loja",
+      layout: "Layout",
+      link: "Link da Imagem"
+    }
+  };
+  // =======================================================================
+
+  var worksheet = null;
+  var statusEl = document.getElementById("status");
+  var conteudoEl = document.getElementById("conteudo");
+
+  function norm(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+
+  function acharColuna(colunas, nome) {
+    var alvo = norm(nome);
+    var c = colunas.find(function (col) { return norm(col.fieldName) === alvo; });
+    if (!c) c = colunas.find(function (col) { return norm(col.fieldName).indexOf(alvo) !== -1; });
+    return c ? c.index : -1;
+  }
+
+  function setStatus(texto, erro) {
+    statusEl.textContent = texto;
+    statusEl.className = erro ? "erro" : "";
+    statusEl.style.display = texto ? "block" : "none";
+  }
+
+  function criarCard(item) {
+    var card = document.createElement("div");
+    card.className = "card";
+
+    var h = document.createElement("h4");
+    h.textContent = item.layout + " — " + item.loja;
+    card.appendChild(h);
+
+    var img = document.createElement("img");
+    img.alt = "Imagem " + item.layout + " - " + item.loja;
+    img.referrerPolicy = "no-referrer-when-downgrade";
+    img.onerror = function () { card.classList.add("falhou"); };
+    img.src = item.link;
+    card.appendChild(img);
+
+    var fb = document.createElement("div");
+    fb.className = "fallback";
+    fb.textContent = "Não foi possível exibir a imagem aqui. Verifique se você está logado no Salesforce neste navegador.";
+    card.appendChild(fb);
+
+    var a = document.createElement("a");
+    a.className = "btn";
+    a.href = item.link;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "Abrir imagem em nova aba";
+    card.appendChild(a);
+
+    return card;
+  }
+
+  function renderizar(itens) {
+    conteudoEl.innerHTML = "";
+    itens.forEach(function (item) { conteudoEl.appendChild(criarCard(item)); });
+  }
+
+  function atualizar() {
+    if (!worksheet) return;
+    setStatus("Carregando...");
+    conteudoEl.innerHTML = "";
+
+    worksheet.getSummaryDataAsync({ ignoreSelection: true }).then(function (tabela) {
+      var cols = tabela.columns;
+      var iLoja = acharColuna(cols, CONFIG.campos.loja);
+      var iLayout = acharColuna(cols, CONFIG.campos.layout);
+      var iLink = acharColuna(cols, CONFIG.campos.link);
+
+      if (iLoja < 0 || iLayout < 0 || iLink < 0) {
+        setStatus("Campos não encontrados na planilha \"" + CONFIG.sheetName + "\". Verifique Loja, Layout e Link da Imagem.", true);
+        return;
+      }
+
+      var lojas = {};
+      var vistos = {};
+      var itens = [];
+
+      tabela.data.forEach(function (linha) {
+        var loja = linha[iLoja].formattedValue;
+        var layout = linha[iLayout].formattedValue;
+        var link = linha[iLink].value;
+        if (!loja || !layout || !link) return;
+        lojas[loja] = true;
+
+        var chave = loja + "|" + layout;
+        if (vistos[chave]) return;
+        vistos[chave] = true;
+
+        var url = String(link).trim();
+        if (!/^https:\/\//i.test(url)) return;
+        itens.push({ loja: loja, layout: layout, link: url });
+      });
+
+      var qtdLojas = Object.keys(lojas).length;
+      if (qtdLojas === 0) {
+        setStatus("Nenhuma imagem para a seleção atual.");
+        return;
+      }
+      if (qtdLojas > 1) {
+        setStatus("Selecione apenas uma loja (" + qtdLojas + " selecionadas).");
+        return;
+      }
+
+      itens.sort(function (a, b) { return a.layout.localeCompare(b.layout, "pt-BR"); });
+      setStatus(itens.length ? "" : "Esta loja não tem imagem cadastrada.");
+      renderizar(itens);
+    }).catch(function (err) {
+      setStatus("Erro ao ler os dados: " + (err && err.message ? err.message : err), true);
+    });
+  }
+
+  function iniciar() {
+    var dashboard = tableau.extensions.dashboardContent.dashboard;
+    worksheet = dashboard.worksheets.find(function (w) { return w.name === CONFIG.sheetName; }) || null;
+
+    if (!worksheet) {
+      setStatus("Planilha \"" + CONFIG.sheetName + "\" não encontrada neste dashboard.", true);
+      return;
+    }
+
+    // Atualiza sempre que qualquer filtro do dashboard mudar (Loja, Layout, etc.)
+    worksheet.addEventListener(tableau.TableauEventType.FilterChanged, atualizar);
+    atualizar();
+  }
+
+  tableau.extensions.initializeAsync().then(iniciar).catch(function (err) {
+    setStatus("Falha ao iniciar a extensão: " + (err && err.message ? err.message : err), true);
+  });
+})();
+</script>
+</body>
+</html>
