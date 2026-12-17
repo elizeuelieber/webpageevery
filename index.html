@@ -32,7 +32,8 @@ window.onerror = function (msg, src, line) {
   if (el) { el.className = "erro"; el.textContent = "Erro de script (linha " + line + "): " + msg; el.style.display = "block"; }
 };
 </script>
-<script src="https://public.tableau.com/javascripts/api/tableau.extensions.1.latest.min.js"></script>
+<!-- Biblioteca da API do Tableau hospedada junto com esta página -->
+<script src="tableau.extensions.1.latest.min.js"></script>
 <script>
 (function () {
   "use strict";
