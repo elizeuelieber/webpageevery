@@ -16,13 +16,11 @@
   .card .fallback { display: none; padding: 12px; color: #b00020; background: #fff5f5; }
   .card.falhou img { display: none; }
   .card.falhou .fallback { display: block; }
-  a.btn { display: inline-block; margin-top: 4px; font-size: 11px; color: #1a73e8; text-decoration: none; }
-  a.btn:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <div id="wrap">
-  <div id="status">Iniciando extensão... (se este texto não mudar, o script não carregou)</div>
+  <div id="status">Iniciando extensão...</div>
   <div id="conteudo" class="grid"></div>
 </div>
 
@@ -38,18 +36,20 @@ window.onerror = function (msg, src, line) {
 (function () {
   "use strict";
 
-  // ============ CONFIGURAÇÃO (ajuste aqui se os nomes mudarem) ============
+  // ============ CONFIGURAÇÃO ============
   var CONFIG = {
-    // Nome EXATO da planilha oculta no dashboard que traz Loja, Layout e Link da Imagem
+    // Nome EXATO da planilha oculta no dashboard
     sheetName: "Imagem da Loja",
     // Nomes dos campos dessa planilha (aceita correspondência parcial)
     campos: {
       loja: "Loja",
       layout: "Layout",
-      link: "Link da Imagem"
-    }
+      link: "Link Unico"   // campo calculado MIN([Link da Imagem])
+    },
+    maxLojas: 1,    // mais que isso: pede para selecionar uma loja
+    maxLayouts: 2   // mais que isso: pede para selecionar layout(s)
   };
-  // =======================================================================
+  // ======================================
 
   var worksheet = null;
   var statusEl = document.getElementById("status");
@@ -67,7 +67,7 @@ window.onerror = function (msg, src, line) {
   }
 
   function setStatus(texto, erro) {
-    statusEl.textContent = texto;
+    statusEl.textContent = texto || "";
     statusEl.className = erro ? "erro" : "";
     statusEl.style.display = texto ? "block" : "none";
   }
@@ -89,16 +89,8 @@ window.onerror = function (msg, src, line) {
 
     var fb = document.createElement("div");
     fb.className = "fallback";
-    fb.textContent = "Não foi possível exibir a imagem aqui. Verifique se você está logado no Salesforce neste navegador.";
+    fb.textContent = "Não foi possível exibir esta imagem.";
     card.appendChild(fb);
-
-    var a = document.createElement("a");
-    a.className = "btn";
-    a.href = item.link;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    a.textContent = "Abrir imagem em nova aba";
-    card.appendChild(a);
 
     return card;
   }
@@ -120,43 +112,69 @@ window.onerror = function (msg, src, line) {
       var iLink = acharColuna(cols, CONFIG.campos.link);
 
       if (iLoja < 0 || iLayout < 0 || iLink < 0) {
-        setStatus("Campos não encontrados na planilha \"" + CONFIG.sheetName + "\". Verifique Loja, Layout e Link da Imagem.", true);
+        setStatus("Campos não encontrados na planilha \"" + CONFIG.sheetName + "\". Verifique Loja, Layout e " + CONFIG.campos.link + ".", true);
         return;
       }
 
       var lojas = {};
-      var vistos = {};
-      var itens = [];
+      var layouts = {};
+      var combos = {};
+      var ordem = [];
 
       tabela.data.forEach(function (linha) {
         var loja = linha[iLoja].formattedValue;
         var layout = linha[iLayout].formattedValue;
-        var link = linha[iLink].value;
-        if (!loja || !layout || !link) return;
+        if (!loja || !layout) return;
+
+        var raw = linha[iLink].value;
+        var link = (raw && /^https:\/\//i.test(String(raw).trim())) ? String(raw).trim() : null;
+
         lojas[loja] = true;
+        layouts[layout] = true;
 
         var chave = loja + "|" + layout;
-        if (vistos[chave]) return;
-        vistos[chave] = true;
-
-        var url = String(link).trim();
-        if (!/^https:\/\//i.test(url)) return;
-        itens.push({ loja: loja, layout: layout, link: url });
+        if (!combos[chave]) {
+          combos[chave] = { loja: loja, layout: layout, link: link };
+          ordem.push(chave);
+        } else if (!combos[chave].link && link) {
+          combos[chave].link = link;
+        }
       });
 
       var qtdLojas = Object.keys(lojas).length;
+      var qtdLayouts = Object.keys(layouts).length;
+
       if (qtdLojas === 0) {
-        setStatus("Nenhuma imagem para a seleção atual.");
+        setStatus("Nenhum registro para a seleção atual. Use o botão de limpar nos filtros.");
         return;
       }
-      if (qtdLojas > 1) {
-        setStatus("Selecione apenas uma loja (" + qtdLojas + " selecionadas).");
+      if (qtdLojas > CONFIG.maxLojas) {
+        setStatus("Selecione apenas uma loja (" + qtdLojas + " selecionadas).", true);
+        return;
+      }
+      if (qtdLayouts > CONFIG.maxLayouts) {
+        setStatus("Selecione até " + CONFIG.maxLayouts + " layouts (" + qtdLayouts + " disponíveis para esta loja).", true);
         return;
       }
 
+      var itens = ordem.map(function (k) { return combos[k]; });
       itens.sort(function (a, b) { return a.layout.localeCompare(b.layout, "pt-BR"); });
-      setStatus(itens.length ? "" : "Esta loja não tem imagem cadastrada.");
-      renderizar(itens);
+
+      var comImagem = itens.filter(function (i) { return i.link; });
+      var semImagem = itens.filter(function (i) { return !i.link; });
+
+      if (comImagem.length === 0) {
+        setStatus("Não há imagem cadastrada para esta seleção (" + itens.map(function (i) { return i.layout; }).join(", ") + ").");
+        return;
+      }
+
+      renderizar(comImagem);
+
+      if (semImagem.length) {
+        setStatus("Sem imagem cadastrada para: " + semImagem.map(function (i) { return i.layout; }).join(", ") + ".");
+      } else {
+        setStatus("");
+      }
     }).catch(function (err) {
       setStatus("Erro ao ler os dados: " + (err && err.message ? err.message : err), true);
     });
@@ -172,15 +190,15 @@ window.onerror = function (msg, src, line) {
       return;
     }
 
-    // Atualiza sempre que qualquer filtro do dashboard mudar (Loja, Layout, etc.)
     worksheet.addEventListener(tableau.TableauEventType.FilterChanged, atualizar);
     atualizar();
   }
 
   if (typeof tableau === "undefined" || !tableau.extensions) {
-    setStatus("A API do Tableau não carregou (public.tableau.com bloqueado ou fora do ar).", true);
+    setStatus("A API do Tableau não carregou.", true);
     return;
   }
+
   setStatus("Conectando ao Tableau...");
   tableau.extensions.initializeAsync().then(iniciar).catch(function (err) {
     setStatus("Falha ao iniciar a extensão: " + (err && err.message ? err.message : err), true);
